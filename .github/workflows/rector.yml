@@ -48,9 +48,11 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --no-ansi --no-progress
 
-      # Rector's default cache directory. Rector rechecks only the files that changed since the cached run.
-      - name: Cache Rector results
-        uses: actions/cache@v4
+      # Rector's default cache directory. It only uses it on CI when rector.php calls
+      # withCache(cacheClass: FileCacheStorage::class); then it rechecks only the files that changed.
+      - name: Restore Rector cache
+        id: restore-rector-cache
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/rector_cached_files
           key: rector-${{ runner.os }}-${{ hashFiles('composer.lock', 'rector.php') }}-${{ github.sha }}
@@ -58,3 +60,15 @@ jobs:
 
       - name: Run Rector
         run: vendor/bin/rector process --dry-run --ansi
+
+      - name: Check for Rector cache
+        id: rector-cache
+        if: ${{ always() && steps.restore-rector-cache.outputs.cache-hit != 'true' }}
+        run: if [ -d /tmp/rector_cached_files ]; then echo "exists=true" >> $GITHUB_OUTPUT; fi
+
+      - name: Save Rector cache
+        if: ${{ always() && steps.rector-cache.outputs.exists == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/rector_cached_files
+          key: rector-${{ runner.os }}-${{ hashFiles('composer.lock', 'rector.php') }}-${{ github.sha }}
