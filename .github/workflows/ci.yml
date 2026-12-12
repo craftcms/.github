@@ -33,6 +33,14 @@ on:
       working_directory:
         default: '.'
         type: string
+      test_php_versions:
+        description: 'JSON array of PHP versions to test, overriding the defaults for craft_version'
+        default: ''
+        type: string
+      test_shards:
+        description: 'Number of parallel jobs (1–8) to split each PHP/database combination into'
+        default: 1
+        type: number
 concurrency:
   group: ci-global-${{ github.ref }}
   cancel-in-progress: true
@@ -55,8 +63,9 @@ jobs:
     uses: ./.github/workflows/codecept.yml
     with:
       craft_version: ${{ inputs.craft_version }}
-      php_versions: ${{ toJSON(fromJSON('{"3":["7.2","7.3","7.4","8.0","8.1"],"4":["8.0","8.1","8.2","8.3","8.4"],"5":["8.2","8.3","8.4"],"6":["8.5", "8.6"]}')[inputs.craft_version] || inputs.php_version) }}
+      php_versions: ${{ inputs.test_php_versions || toJSON(fromJSON('{"3":["7.2","7.3","7.4","8.0","8.1"],"4":["8.0","8.1","8.2","8.3","8.4"],"5":["8.2","8.3","8.4"],"6":["8.5", "8.6"]}')[inputs.craft_version] || inputs.php_version) }}
       working_directory: ${{ inputs.working_directory }}
+      shards: ${{ inputs.test_shards }}
     secrets: inherit
   notify-slack:
     name: Notify Slack

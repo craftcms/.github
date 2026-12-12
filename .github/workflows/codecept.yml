@@ -16,6 +16,10 @@ on:
       working_directory:
         default: '.'
         type: string
+      shards:
+        description: 'Number of parallel jobs (1–8) to split each PHP/database combination into'
+        default: 1
+        type: number
 jobs:
   # Run tests in the matrix
   tests:
@@ -28,9 +32,13 @@ jobs:
         operating-system: ["ubuntu-latest"]
         php-versions: ${{ fromJSON(inputs.php_versions) }}
         db: ["mysql", "pgsql"]
-    name: PHP ${{ matrix.php-versions }} on ${{ matrix.db }}
+        shard: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4],"5":[1,2,3,4,5],"6":[1,2,3,4,5,6],"7":[1,2,3,4,5,6,7],"8":[1,2,3,4,5,6,7,8]}')[format('{0}', inputs.shards)] }}
+    name: PHP ${{ matrix.php-versions }} on ${{ matrix.db }}${{ inputs.shards > 1 && format(' ({0}/{1})', matrix.shard, inputs.shards) || '' }}
     env:
       PHP_EXTENSIONS: ctype,curl,dom,iconv,imagick,intl,json,mbstring,openssl,pcre,pdo,reflection,spl,zip
+      # Only one combination collects code coverage. Every other job runs without a coverage driver,
+      # since a loaded Xdebug slows tests down even when it isn't collecting coverage.
+      COVERAGE: ${{ (matrix.php-versions == '8.1' || matrix.php-versions == '8.2') && matrix.db == 'mysql' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') }}
     services:
       # Install Postgres
       pgsql:
@@ -57,13 +65,32 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # Deals test files out round-robin into groups, so each shard gets a similar mix of slow and fast
+      # tests. (Codeception's --shard splits the test list into consecutive chunks, which leaves whole
+      # directories of slow tests in one shard.) The last shard runs every test outside the other shards'
+      # groups, so no test gets skipped.
+      - name: Split tests into shards
+        if: ${{ inputs.shards > 1 }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          find tests/unit tests/functional -type f \( -name '*Test.php' -o -name '*Cest.php' -o -name '*Cept.php' \) 2>/dev/null | LC_ALL=C sort > "$RUNNER_TEMP/tests.txt"
+          args=""
+          for ((i = 1; i < SHARDS; i++)); do
+            awk -v n="$SHARDS" -v i="$i" 'NR % n == i % n' "$RUNNER_TEMP/tests.txt" > "$RUNNER_TEMP/ci-shard-$i.txt"
+            args="$args -o 'groups: ci_shard_$i: $RUNNER_TEMP/ci-shard-$i.txt'"
+            if [ "$SHARD" -eq "$SHARDS" ]; then args="$args --skip-group ci_shard_$i"; fi
+          done
+          if [ "$SHARD" -lt "$SHARDS" ]; then args="$args -g ci_shard_$SHARD"; fi
+          echo "SHARD_ARGS=$args" >> $GITHUB_ENV
       - name: Set default test command environment variable
         run: |
-          echo "TEST_COMMAND=./vendor/bin/codecept run unit,functional --fail-fast" >> $GITHUB_ENV
+          echo "TEST_COMMAND=./vendor/bin/codecept run unit,functional --fail-fast$SHARD_ARGS" >> $GITHUB_ENV
       - name: Set test command for the code coverage environment
         run: |
-          echo "TEST_COMMAND=./vendor/bin/codecept run unit,functional --fail-fast --coverage-xml coverage.xml;" >> $GITHUB_ENV
-        if: ${{ (matrix.php-versions == '8.1' || matrix.php-versions == '8.2') && matrix.db == 'mysql' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') }}
+          echo "TEST_COMMAND=./vendor/bin/codecept run unit,functional --fail-fast$SHARD_ARGS --coverage-xml coverage.xml;" >> $GITHUB_ENV
+        if: ${{ env.COVERAGE == 'true' }}
       - name: Setup cache environment
         id: extcache
         uses: shivammathur/cache-extensions@v1
@@ -86,6 +113,7 @@ jobs:
           # error_reporting = E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED
           ini-values: post_max_size=256M, max_execution_time=180, memory_limit=512M, error_reporting=6143
           ini-file: development
+          coverage: ${{ env.COVERAGE == 'true' && 'pcov' || 'none' }}
           tools: composer:v2
         env:
           COMPOSER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -99,7 +127,7 @@ jobs:
               }
             }
       - name: Print PHP version
-        run: echo ${{ steps.setup-php.outputs.php-version }}
+        run: php -v
       - name: Setup problem matchers for PHP
         run: echo "::add-matcher::${{ runner.tool_cache }}/php.json"
       - name: Copy tests .env
