@@ -29,9 +29,13 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version: ${{ inputs.node_version }}
+          cache: npm
+          cache-dependency-path: |
+            ${{ inputs.working_directory }}/package-lock.json
+            ${{ inputs.working_directory }}/npm-shrinkwrap.json
 
       - name: Install node deps
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Run Prettier checks
         run: npx prettier --check .
