@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
 
       - name: Install node deps
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Run Prettier checks
         run: npx prettier --check .
