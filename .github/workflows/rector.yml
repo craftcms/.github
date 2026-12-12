@@ -48,5 +48,13 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --no-ansi --no-progress
 
+      # Rector's default cache directory. Rector rechecks only the files that changed since the cached run.
+      - name: Cache Rector results
+        uses: actions/cache@v4
+        with:
+          path: /tmp/rector_cached_files
+          key: rector-${{ runner.os }}-${{ hashFiles('composer.lock', 'rector.php') }}-${{ github.sha }}
+          restore-keys: rector-${{ runner.os }}-${{ hashFiles('composer.lock', 'rector.php') }}-
+
       - name: Run Rector
         run: vendor/bin/rector process --dry-run --ansi
