@@ -1,0 +1,159 @@
+name: Docset
+
+# Keeps a repository's docs/ folder and its docset in craftcms/docs in step, in both directions. docs/.docset names the
+# docset, and craftcms/docs' docsets.json names the branch that owns it. What runs depends on the caller's event:
+#
+# - A release tag copies docs/ over the docset, when the tag's major matches the owning branch, the release has its
+#   major's best stability so far (alpha < beta < RC < stable), and it's the newest release at that stability.
+# - A workflow_dispatch on a branch, which craftcms/docs starts after a push that changes the docset, applies those
+#   changes to docs/. A dispatch on a tag syncs that release again. Merging a docs-pull/* pull request resumes the pull.
+# - A pull request builds docs/ inside craftcms/docs, so a broken page fails its own pull request instead of the
+#   release's sync.
+# - Pull requests and branch pushes fail merges that bring another docset's docs into a branch.
+#
+# Call it from a workflow named docs.yml, which craftcms/docs dispatches:
+#
+#   on:
+#     push:
+#       tags: ['[0-9]+.[0-9]+.[0-9]+*']
+#       branches: ['[0-9]+.x', '[0-9]+.[0-9]+']
+#     pull_request:
+#       types: [opened, synchronize, reopened, closed]
+#     workflow_dispatch:
+#   permissions:
+#     contents: write
+#     pull-requests: write
+#   jobs:
+#     docs:
+#       uses: craftcms/.github/.github/workflows/docset.yml@v3
+#       secrets: inherit
+#
+# See actions/docset for the scripts.
+
+on:
+  workflow_call:
+    secrets:
+      DOCS_SYNC_TOKEN:
+        description: Pushes to craftcms/docs main and opens pull requests there, for release syncs
+        required: false
+
+jobs:
+  sync:
+    name: Sync
+    # Forks must not push to craftcms/docs
+    if: >-
+      !github.event.repository.fork && github.ref_type == 'tag' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # One sync at a time, so releases pushed back to back sync in order and each checks the tags the last one left.
+    # Every pending release waits its turn, instead of the newest replacing it.
+    concurrency:
+      group: docset-sync
+      queue: max
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Checkout craftcms/docs
+        uses: actions/checkout@v6
+        with:
+          repository: craftcms/docs
+          path: .craftcms-docs
+          token: ${{ secrets.DOCS_SYNC_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Sync
+        uses: craftcms/.github/actions/docset@docset-sync
+        with:
+          command: sync
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.DOCS_SYNC_TOKEN }}
+
+  pull:
+    name: Pull
+    if: >-
+      !github.event.repository.fork &&
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' ||
+      github.event.pull_request.merged && startsWith(github.head_ref, 'docs-pull/') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    concurrency:
+      group: docset-pull-${{ github.base_ref || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.base_ref || github.ref_name }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Checkout craftcms/docs
+        uses: actions/checkout@v6
+        with:
+          repository: craftcms/docs
+          path: .craftcms-docs
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Pull
+        uses: craftcms/.github/actions/docset@docset-sync
+        with:
+          command: pull
+          ref: ${{ github.base_ref || github.ref_name }}
+
+  check-merges:
+    name: Cross-docset merges
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' ||
+      github.event_name == 'push' && github.ref_type == 'branch'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # For pull requests, github.sha is the merge GitHub would create, so merging another branch directly is checked
+      # too. A push that creates a branch has no range to check. Pull requests have no `before`, and comparing null with
+      # the zero SHA coerces both to 0, so they're let through by event name.
+      - name: Check merges
+        if: github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000'
+        uses: craftcms/.github/actions/docset@docset-sync
+        with:
+          command: check-merges
+          range: >-
+            ${{ github.event_name == 'pull_request'
+            && format('{0}..{1}', github.event.pull_request.base.sha, github.sha)
+            || format('{0}..{1}', github.event.before, github.sha) }}
+
+  build:
+    name: Build docs
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Build
+        uses: craftcms/.github/actions/docset@docset-sync
+        with:
+          command: build
+          base: ${{ github.event.pull_request.base.sha }}

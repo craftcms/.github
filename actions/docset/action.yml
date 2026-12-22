@@ -1,0 +1,92 @@
+name: Docset
+description: >-
+  Keeps a repository's docs/ folder in step with its docset in craftcms/docs, which docs/.docset names. Run by the
+  reusable .github/workflows/docset.yml, which checks out the repository at the workspace root and craftcms/docs at
+  docs-dir first.
+
+inputs:
+  command:
+    description: >-
+      sync copies a release's docs/ to craftcms/docs. pull applies craftcms/docs changes to a branch's docs/.
+      check-merges fails merges that bring another docset's docs into a branch. build builds a pull request's docs
+      inside craftcms/docs.
+    required: true
+  ref:
+    description: sync's tag, or the branch pull pulls into
+    required: false
+  range:
+    description: The commits check-merges checks, such as origin/3.x..HEAD
+    required: false
+  base:
+    description: The pull request's base commit, for build
+    required: false
+  docs-dir:
+    description: The craftcms/docs checkout, for sync and pull
+    default: .craftcms-docs
+  token:
+    description: The token gh uses. sync needs one that can open pull requests in craftcms/docs.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: ${{ inputs.command }}
+      if: inputs.command != 'build'
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        REF: ${{ inputs.ref }}
+        RANGE: ${{ inputs.range }}
+        DOCS_GIT_DIR: ${{ inputs.docs-dir }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        git config --global user.name 'github-actions[bot]'
+        git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        case "$COMMAND" in
+          sync | pull) "$GITHUB_ACTION_PATH/$COMMAND.sh" "$REF" ;;
+          check-merges) "$GITHUB_ACTION_PATH/check-merges.sh" "$RANGE" ;;
+          *) echo "Unknown command: $COMMAND" >&2 && exit 2 ;;
+        esac
+
+    - name: Check for docs changes
+      id: changes
+      if: inputs.command == 'build'
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: |
+        # Before the docset is imported, docs/ holds nothing craftcms/docs can build. Checking the base too means a pull
+        # request that deletes docs/.docset still gets built, and fails.
+        if { [ -f docs/.docset ] || git cat-file -e "$BASE:docs/.docset" 2>/dev/null; } &&
+          ! git diff --quiet "$BASE" HEAD -- docs; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    # Only images this pull request adds or changes, so images that craftcms/docs already publishes don't fail every
+    # docs pull request
+    - name: Check image sizes
+      if: steps.changes.outputs.changed
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: |
+        set -o pipefail
+        large=$(git diff --name-only -z --no-renames --diff-filter=AM "$BASE" HEAD -- docs |
+          xargs -0 -r sh -c 'find "$@" -size +1M \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.gif" -o -iname "*.webp" \)' sh)
+        if [ -n "$large" ]; then
+          echo "Images must be 1 MB or smaller:"
+          echo "$large"
+          exit 1
+        fi
+
+    - name: Setup Node
+      if: steps.changes.outputs.changed
+      uses: actions/setup-node@v6
+      with:
+        # craftcms/docs runs VuePress 1
+        node-version: '16'
+
+    - name: Build
+      if: steps.changes.outputs.changed
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/preview.sh" build'
