@@ -3,9 +3,9 @@
 declare(strict_types=1);
 
 /**
- * Decides whether a release's docs should replace its major's docset in craftcms/docs.
+ * Decides whether a release's docs should replace its docset in craftcms/docs.
  *
- * Usage: git ls-remote --tags --refs origin 'refs/tags/6.*' | php scripts/docs/release-qualifies.php 6.0.0-beta.5
+ * Usage: git ls-remote --tags --refs origin 'refs/tags/6.*' | php release-qualifies.php 6.0.0-beta.5
  *
  * Reads the major's tags from stdin, as `git ls-remote` output or one tag per line, and exits with 0 when the tag's
  * stability is the best its major has released (alpha < beta < RC < stable) and no tag at that stability is a higher

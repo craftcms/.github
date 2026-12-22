@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Previews docs/ inside craftcms/docs, which holds the theme and the other docsets, at http://localhost:8080/docs/.
+# Previews a repository's docs/ inside craftcms/docs, which holds the theme and the other docsets, at
+# http://localhost:8080/docs/. Run from anywhere in the repository; docs/.docset names the docset it replaces.
 #
-# Usage: scripts/docs/preview.sh [dev|build]
+# Usage: preview.sh [dev|build]
 #
-# `dev` (the default) runs the VuePress dev server with docs/ linked in as docs/<major>.x/, so edits show up as you save.
+# `dev` (the default) runs the VuePress dev server with docs/ linked in as docs/<docset>/, so edits show up as you save.
 # `build` copies docs/ in and runs craftcms/docs' textlint and production build, the way CI checks pull requests.
 #
 # craftcms/docs is cloned into .docs-preview/, and updated on each run. It runs VuePress 1, which needs Node 16.
@@ -11,10 +12,9 @@
 set -euo pipefail
 
 mode=${1:-dev}
-cd "$(dirname "$0")/../.."
+cd "$(git rev-parse --show-toplevel)"
 root=$PWD
-# The major comes from src/Cms.php on 6.x and later, and src/config/app.php before that
-major=$({ sed -nE "s/.*VERSION = '([0-9]+)\..*/\1/p" src/Cms.php; sed -nE "s/.*'version' => '([0-9]+)\..*/\1/p" src/config/app.php; } 2>/dev/null | head -1 || true)
+docset=$(tr -d '[:space:]' <docs/.docset)
 ref=${DOCS_REF:-main}
 clone=.docs-preview
 
@@ -25,19 +25,20 @@ git -C "$clone" fetch -q origin "$ref"
 git -C "$clone" checkout -q -f FETCH_HEAD
 git -C "$clone" clean -q -fdx -e node_modules
 
-rm -rf "${clone:?}/docs/$major.x"
+rm -rf "${clone:?}/docs/$docset"
+mkdir -p "$(dirname "$clone/docs/$docset")"
 if [ "$mode" = build ]; then
-    cp -R docs "$clone/docs/$major.x"
+    cp -R docs "$clone/docs/$docset"
 else
-    ln -s "$root/docs" "$clone/docs/$major.x"
+    ln -s "$root/docs" "$clone/docs/$docset"
 fi
 
 cd "$clone"
-# browserslist would otherwise find craftcms/cms's own config in a folder above the clone
+# browserslist would otherwise find the repository's own config in a folder above the clone
 export BROWSERSLIST=defaults
 npm ci --no-audit --no-fund --loglevel=error
 case "$mode" in
     dev) npm run docs:dev ;;
-    build) npx textlint "docs/$major.x/**" && npm run docs:build ;;
-    *) echo "usage: scripts/docs/preview.sh [dev|build]" >&2 && exit 2 ;;
+    build) npx textlint "docs/$docset/**" && npm run docs:build ;;
+    *) echo "usage: preview.sh [dev|build]" >&2 && exit 2 ;;
 esac
