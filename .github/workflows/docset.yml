@@ -127,9 +127,10 @@ jobs:
           filter: blob:none
 
       # For pull requests, github.sha is the merge GitHub would create, so merging another branch directly is checked
-      # too. A push that creates a branch has no range to check.
+      # too. A push that creates a branch has no range to check. Pull requests have no `before`, and comparing null with
+      # the zero SHA coerces both to 0, so they're let through by event name.
       - name: Check merges
-        if: github.event.before != '0000000000000000000000000000000000000000'
+        if: github.event_name == 'pull_request' || github.event.before != '0000000000000000000000000000000000000000'
         uses: craftcms/.github/actions/docset@docset-sync
         with:
           command: check-merges
