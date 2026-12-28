@@ -41,7 +41,10 @@ jobs:
         run: |
           ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .id')
           for id in $ids; do
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            # Someone may have published it since the list request.
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .draft)" = true ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            fi
           done
       - name: Draft the GitHub Release
         env:
