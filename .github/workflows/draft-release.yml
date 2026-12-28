@@ -1,0 +1,49 @@
+name: Draft production release
+
+# Keeps one draft GitHub Release for whatever is on the caller's branch, with the next calendar version (YYYY.M.N).
+# Each run replaces the draft, so its notes always cover every commit since the last release. release-it reads the
+# caller's .release-it.json. Publishing the draft creates the tag, which the caller's own deploy workflow handles.
+#
+# The caller runs this on push to main, and its job needs `permissions: contents: write`.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  draft-release:
+    name: Draft production release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # A newer push replaces the draft anyway, so an older run has nothing left to do. The group can't use
+    # github.workflow, which is the caller's name here and would deadlock a caller that uses it too.
+    concurrency:
+      group: draft-release-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Node only runs release-it here, so it doesn't follow the caller's Node version.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Installed outside the checkout: npm checks the caller's devEngines when it runs in the checkout, and fails
+      # when the caller pins another Node version.
+      - name: Install release-it
+        run: npm install --no-save --prefix "$RUNNER_TEMP/release-it" release-it@21.2.0 @csmith/release-it-calver-plugin@2026.9.0
+      # Drafts have no tag yet, so release-it picks the same version again for the new draft.
+      - name: Delete existing drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Collect every ID first: deleting while paginating shifts later releases onto pages already read.
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .id')
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+      - name: Draft the GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/release-it/node_modules/.bin/release-it" --ci'
