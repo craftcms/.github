@@ -109,7 +109,39 @@ Avoid reporting vulnerabilities that meet the following criteria:
 * Invalid or missing SPF records (e.g., incomplete or missing SPF/DKIM/DMARC)
 * [Open redirects](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
 * XSS attacks that do not directly lead to a more foundational threat (e.g., privilege escalation)
+* Attacks that require a leaked or compromised [security key](https://craftcms.com/knowledge-base/securing-craft#keep-your-secrets-secret)
+* Hardening gaps that only matter after a separate compromise (e.g., an attacker who can already write to the session store or read the server’s logs)
+* Bugs that only a site’s operator can trigger on their own installation (e.g., a broken install caused by unusual setup options), and features that require HTTPS failing over plain HTTP
+* Disclosure of the control panel’s path, or of control panel URLs that don’t grant access by themselves
+* Anonymous requests that finish an update the site owner has already deployed, by running pending migrations or applying pending project config changes
+* Twig syntax in the login return URL, which Craft strips curly braces from
 * Already [known](https://github.com/craftcms/cms/security/advisories) [issues](https://github.com/craftcms/commerce/security/advisories).
+
+#### Trusted Users and Control Panel Access
+
+* Anything an admin can do while `allowAdminChanges` is enabled, and anything a person who can edit a site’s templates can do with Twig outside the sandbox
+* Attacks that require an admin account on a site with `allowAdminChanges` disabled. We rate these as very low or informational, unless the impact is serious or a small check in Craft would prevent them.
+* Users with the “Administrate users” permission using it to escalate their own permissions, which the permission’s own warning describes. Becoming an admin, or taking over an admin’s account, is still in scope.
+* Control panel users seeing element data that the control panel’s own element selectors, chips, and cards already show them: titles, statuses, and index columns of entries, categories, and tags in any section or site, other users’ saved drafts, and users’ names, usernames, email addresses, photos, and statuses. Data that a view permission withholds from a user is still in scope.
+* Changes between control panel users that only affect an element’s position, or its references to an element the user is allowed to delete: reordering entries in a structure whose section the user can save entries in, and replacing relations to an element while deleting it
+* Users with access to the Asset Indexes utility stopping, viewing, or finishing another user’s indexing session, or deleting the files and folders a scan reported as missing
+* Users changing the state of a non-admin account through an action they have the permission for, without gaining access to that account: requiring a password reset, enabling the account, or removing it from user groups
+
+#### GraphQL
+
+* Requests made with a schema’s token alone, or through the public schema, that stay within that schema but go beyond what a user’s control panel permissions or field layout conditions would allow (e.g., reading a field that a condition hides). With no user attached, the schema is the permission boundary, and tokens with mutation access should only go to trusted clients.
+
+#### Craft Commerce
+
+* Reading or changing a guest’s cart by its cart number, without showing a way to learn the number. Cart numbers are random, requests that pass one are rate limited, and guests can’t load carts that belong to customers with login credentials.
+* Paying for an order by supplying its order number and matching email address. This lets customers pay an outstanding balance without logging in.
+* Missing CSRF tokens on payment completion and gateway webhook requests. They arrive from offsite, and each gateway authenticates its provider’s messages. A request that can be forged or replayed to change a payment’s status is still in scope.
+* Flaws in the Dummy gateway’s own behavior. It exists for testing and shouldn’t be used in production.
+
+#### Feed Me
+
+* Users with access to Feed Me creating or changing any element a feed can import into, including user accounts and their permissions. [Access to Feed Me](https://docs.craftcms.com/feed-me/v6/get-started/installation-setup.html#permissions) should only go to people you’d trust as admins. Reading server files, requests to internal hosts, and code execution are still in scope.
+* Holders of a feed’s passkey replacing the feed’s source with the Direct Feed URL’s `url` parameter, which is a documented feature
 
 #### Elevated Sessions
 
