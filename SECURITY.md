@@ -140,7 +140,7 @@ Avoid reporting vulnerabilities that meet the following criteria:
 
 #### Feed Me
 
-* Users with access to Feed Me creating or changing any element a feed can import into, including user accounts and their permissions. Access to Feed Me is [equivalent to admin access](https://docs.craftcms.com/feed-me/v6/get-started/installation-setup.html#permissions). Reading server files, requests to internal hosts, and code execution are still in scope.
+* Users with access to Feed Me creating or changing any element a feed can import into, including user accounts and their permissions. [Access to Feed Me](https://docs.craftcms.com/feed-me/v6/get-started/installation-setup.html#permissions) should only go to people you’d trust as admins. Reading server files, requests to internal hosts, and code execution are still in scope.
 * Holders of a feed’s passkey replacing the feed’s source with the Direct Feed URL’s `url` parameter, which is a documented feature
 
 #### Elevated Sessions
