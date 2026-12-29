@@ -30,9 +30,10 @@ jobs:
         with:
           node-version: 24
       # Installed outside the checkout: npm checks the caller's devEngines when it runs in the checkout, and fails
-      # when the caller pins another Node version.
+      # when the caller pins another Node version. --ignore-scripts keeps dependency install scripts away from the
+      # write token that checkout persisted.
       - name: Install release-it
-        run: npm install --no-save --prefix "$RUNNER_TEMP/release-it" release-it@21.2.0 @csmith/release-it-calver-plugin@2026.9.0
+        run: npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/release-it" release-it@21.2.0 @csmith/release-it-calver-plugin@2026.9.0
       # Drafts have no tag yet, so release-it picks the same version again for the new draft.
       - name: Delete existing drafts
         env:
