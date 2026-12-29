@@ -121,7 +121,7 @@ Avoid reporting vulnerabilities that meet the following criteria:
 
 * Anything an admin can do while `allowAdminChanges` is enabled, and anything a person who can edit a site’s templates can do with Twig outside the sandbox
 * Attacks that require an admin account on a site with `allowAdminChanges` disabled. We rate these as very low or informational, unless the impact is serious or a small check in Craft would prevent them.
-* Users with the “Administrate users” permission raising their own permissions
+* Users with the “Administrate users” permission using it to escalate their own permissions, which the permission’s own warning describes. Becoming an admin, or taking over an admin’s account, is still in scope.
 * Control panel users seeing element data that the control panel’s own element selectors, chips, and cards already show them: titles, statuses, and index columns of entries, categories, and tags in any section or site, other users’ saved drafts, and users’ names, usernames, email addresses, photos, and statuses. Data that a view permission withholds from a user is still in scope.
 * Changes between control panel users that only affect an element’s position, or its references to an element the user is allowed to delete: reordering entries in a structure whose section the user can save entries in, and replacing relations to an element while deleting it
 * Users with access to the Asset Indexes utility stopping, viewing, or finishing another user’s indexing session, or deleting the files and folders a scan reported as missing
